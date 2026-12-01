@@ -16,12 +16,17 @@ until admin "SELECT count() FROM clusterAllReplicas('$CLUSTER', system.one)" > /
 	sleep 2
 done
 
-echo "Creating database and user..."
-# Replicated database: table definitions are stored in Keeper, so a node added later
-# gets all tables (with the same UUIDs) by creating the database with the same path.
-admin "CREATE DATABASE IF NOT EXISTS zabbix ON CLUSTER $CLUSTER
-	ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}')" > /dev/null
+# The zabbix database is created by every node at startup (see clickhouse/startup.xml).
+# It uses the Replicated engine: table definitions are stored in Keeper, so a node added
+# later gets all tables (with the same UUIDs) without any manual step.
+missing=$(admin "SELECT count() FROM system.clusters WHERE cluster = '$CLUSTER'
+	AND host_name NOT IN (SELECT hostName() FROM clusterAllReplicas('$CLUSTER', system.databases) WHERE name = 'zabbix')")
+if [ "$missing" != "0" ]; then
+	echo "ERROR: the zabbix database is missing on $missing node(s); check clickhouse/startup.xml." >&2
+	exit 1
+fi
 
+echo "Creating user..."
 # Users and grants live in Keeper (see clickhouse/access.xml), so no ON CLUSTER here.
 # ignore_on_cluster_for_replicated_database lets the Zabbix schema scripts, which use
 # ON CLUSTER, run against a Replicated database.

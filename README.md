@@ -98,14 +98,18 @@ docker compose start ch1
 | 対象 | 仕組み | 設定している場所 |
 |---|---|---|
 | ユーザーと権限 | Keeper に保存する | [`clickhouse/access.xml`](clickhouse/access.xml) |
-| テーブル定義 | Replicated データベースエンジン | [`init/init-clickhouse.sh`](init/init-clickhouse.sh) |
+| テーブル定義 | Replicated データベースエンジン | [`clickhouse/startup.xml`](clickhouse/startup.xml) |
 
-[`init/init-clickhouse.sh`](init/init-clickhouse.sh) は、次の SQL でデータベースとユーザーを作ります。
+データベースは、各ノードが起動時に自分で作ります。[`clickhouse/startup.xml`](clickhouse/startup.xml) に、起動時に実行する SQL として次の1文を書いてあります。
 
 ```sql
-CREATE DATABASE IF NOT EXISTS zabbix ON CLUSTER zabbix_cluster
-  ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}');
+CREATE DATABASE IF NOT EXISTS zabbix
+  ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}')
+```
 
+ユーザーは、[`init/init-clickhouse.sh`](init/init-clickhouse.sh) が次の SQL で作ります。
+
+```sql
 CREATE USER IF NOT EXISTS zabbix IDENTIFIED WITH sha256_password BY '...'
   SETTINGS ignore_on_cluster_for_replicated_database = 1;
 
@@ -115,7 +119,7 @@ GRANT CREATE, ALTER, DROP, INSERT, SELECT, UPDATE, OPTIMIZE ON zabbix.*,
 
 - ユーザーと権限は Keeper に保存されるので、`ON CLUSTER` を付けずに1台で実行すれば、全ノードに反映されます。
 - `ignore_on_cluster_for_replicated_database` は必須です。Zabbix の付属スクリプトは `ON CLUSTER` 付きでテーブルを作りますが、Replicated データベースはそれを受け付けず、この設定がないと「ON CLUSTER is not allowed for Replicated database」というエラーになります。
-- ユーザーを Keeper から読むので、ClickHouse は Keeper につながらないと起動に失敗します。`docker-compose.yml` では、Keeper のヘルスチェックが通ってから ClickHouse を起動しています。
+- ユーザーもデータベースも Keeper を使うので、ClickHouse は Keeper につながらないと起動に失敗します。`docker-compose.yml` では、Keeper のヘルスチェックが通ってから ClickHouse を起動しています。
 
 ### テーブルの作成
 
@@ -178,20 +182,11 @@ Zabbix server は環境変数 `ZBX_HISTORYPROVIDER_0`、Web は `ZBX_HISTORYPROV
 スクリプトは次の順に進みます。
 
 1. 新しいノードを、追加後のクラスタ定義で起動する
-2. 新しいノードで、データベースを作る
+2. 新しいノードにテーブルとユーザーが揃うのを待つ
 3. 既存ノードのクラスタ定義を更新する(再起動は不要)
 4. HAProxy に新しいノードを追加する
 
-新しいノードで実行する SQL は、手順2の1文だけです。パスは、最初にデータベースを作ったときと同じものを指定します。
-
-```sql
-CREATE DATABASE IF NOT EXISTS zabbix
-  ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}');
-```
-
-これで、既存ノードと同じ12テーブルが、同じ UUID で自動的に作られます。zabbix ユーザーと権限は Keeper から読み込まれるので、作る必要はありません。レプリカとして追加したノードには、既存のデータも自動で同期されます。
-
-データベースだけは自動で作られません。ノードは「どの Keeper のパスにあるデータベースに、どのシャードのどのレプリカとして参加するか」を知らないので、この1文で指定します。
+新しいノードで実行する SQL はありません。起動時にデータベースが作られ、既存ノードと同じ12テーブルが同じ UUID で自動的に揃います。zabbix ユーザーと権限も Keeper から読み込まれます。レプリカとして追加したノードには、既存のデータも自動で同期されます。
 
 手順3は、必ず手順2のあとに行います。先に既存ノードへ反映すると、テーブルのないノードへクエリが振り分けられて、エラーになります。
 

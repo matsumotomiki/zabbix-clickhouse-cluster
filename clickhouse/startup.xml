@@ -1,0 +1,12 @@
+<clickhouse>
+    <!--
+      Runs when the server starts. Every node, including nodes added later, joins the
+      shared zabbix database by itself and gets all table definitions from Keeper.
+    -->
+    <startup_scripts>
+        <throw_on_error>true</throw_on_error>
+        <scripts>
+            <query>CREATE DATABASE IF NOT EXISTS zabbix ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}')</query>
+        </scripts>
+    </startup_scripts>
+</clickhouse>

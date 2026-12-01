@@ -26,6 +26,7 @@ services:
     volumes:
       - ./examples/add-nodes/cluster-expanded.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch5-data:/var/lib/clickhouse
   ch6:
     <<: *clickhouse-new
@@ -34,6 +35,7 @@ services:
     volumes:
       - ./examples/add-nodes/cluster-expanded.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch6-data:/var/lib/clickhouse
   ch7:
     <<: *clickhouse-new
@@ -42,6 +44,7 @@ services:
     volumes:
       - ./examples/add-nodes/cluster-expanded.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch7-data:/var/lib/clickhouse
 
 volumes:

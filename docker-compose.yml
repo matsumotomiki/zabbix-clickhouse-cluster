@@ -66,6 +66,7 @@ services:
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch1-data:/var/lib/clickhouse
   ch2:
     <<: *clickhouse
@@ -74,6 +75,7 @@ services:
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch2-data:/var/lib/clickhouse
   ch3:
     <<: *clickhouse
@@ -82,6 +84,7 @@ services:
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch3-data:/var/lib/clickhouse
   ch4:
     <<: *clickhouse
@@ -90,6 +93,7 @@ services:
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
+      - ./clickhouse/startup.xml:/etc/clickhouse-server/config.d/startup.xml:ro
       - ch4-data:/var/lib/clickhouse
 
   # --- Load balancer: the single ClickHouse URL that Zabbix connects to ---

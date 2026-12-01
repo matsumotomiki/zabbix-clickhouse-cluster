@@ -2,8 +2,8 @@
 # Adds ch5 (replica of shard 1) and ch6 + ch7 (new shard 3) to the running cluster.
 # Run from the repository root:  ./examples/add-nodes/add-nodes.sh
 #
-# Users and table definitions are shared through Keeper, so the only SQL needed
-# on a new node is one CREATE DATABASE statement.
+# Users and table definitions are shared through Keeper and every node joins the shared
+# database at startup, so no SQL has to be run on the new nodes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,10 +20,8 @@ client() { # client <node> [clickhouse-client args...]
 echo "== 1/4 Start the new nodes (they already know the expanded cluster layout)"
 "${DC[@]}" up -d --wait "${NEW_NODES[@]}"
 
-echo "== 2/4 Create the database on the new nodes (same Keeper path as the existing nodes)"
+echo "== 2/4 Wait until the new nodes have picked up the tables and the user from Keeper"
 for node in "${NEW_NODES[@]}"; do
-	client "$node" -q "CREATE DATABASE IF NOT EXISTS zabbix
-		ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}')"
 	until [ "$(client "$node" -q "SELECT count() FROM system.tables WHERE database = 'zabbix'")" = "12" ]; do
 		sleep 1
 	done
