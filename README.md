@@ -194,3 +194,7 @@ Zabbix 8.0 の ClickHouse 対応には、次の制限があります。
 - [Zabbix 8.0 ドキュメント: ClickHouse setup](https://www.zabbix.com/documentation/8.0/en/manual/appendix/install/clickhouse_setup)
 - [ClickHouse Docs: ClickHouse Keeper](https://clickhouse.com/docs/guides/oss/deployment-and-scaling/keeper)
 - [ClickHouse Docs: Table shards and replicas](https://clickhouse.com/docs/guides/oss/deployment-and-scaling/shards)
+
+## ライセンス
+
+[MIT License](LICENSE)
