@@ -1,0 +1,151 @@
+name: zabbix-clickhouse
+
+x-clickhouse: &clickhouse
+  image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.8}
+  ulimits:
+    nofile: { soft: 262144, hard: 262144 }
+  depends_on: [keeper1, keeper2, keeper3]
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
+    interval: 3s
+    timeout: 3s
+    retries: 40
+
+x-clickhouse-env: &clickhouse-env
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_ADMIN_PASSWORD:?copy .env.example to .env first}
+  CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+  CLICKHOUSE_CLUSTER_SECRET: ${CLICKHOUSE_CLUSTER_SECRET:?copy .env.example to .env first}
+
+x-keeper: &keeper
+  image: clickhouse/clickhouse-keeper:${CLICKHOUSE_VERSION:-26.8}
+
+x-postgres-env: &postgres-env
+  POSTGRES_USER: zabbix
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+  POSTGRES_DB: zabbix
+
+services:
+  # --- ClickHouse Keeper: coordinates replication, 3 nodes for quorum ---
+  keeper1:
+    <<: *keeper
+    hostname: keeper1
+    environment: { KEEPER_ID: "1" }
+    volumes:
+      - ./keeper/keeper_config.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - keeper1-data:/var/lib/clickhouse
+  keeper2:
+    <<: *keeper
+    hostname: keeper2
+    environment: { KEEPER_ID: "2" }
+    volumes:
+      - ./keeper/keeper_config.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - keeper2-data:/var/lib/clickhouse
+  keeper3:
+    <<: *keeper
+    hostname: keeper3
+    environment: { KEEPER_ID: "3" }
+    volumes:
+      - ./keeper/keeper_config.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - keeper3-data:/var/lib/clickhouse
+
+  # --- ClickHouse: shard 1 = ch1 + ch2, shard 2 = ch3 + ch4 ---
+  ch1:
+    <<: *clickhouse
+    hostname: ch1
+    environment: { <<: *clickhouse-env, CH_SHARD: "1", CH_REPLICA: ch1 }
+    volumes:
+      - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ch1-data:/var/lib/clickhouse
+  ch2:
+    <<: *clickhouse
+    hostname: ch2
+    environment: { <<: *clickhouse-env, CH_SHARD: "1", CH_REPLICA: ch2 }
+    volumes:
+      - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ch2-data:/var/lib/clickhouse
+  ch3:
+    <<: *clickhouse
+    hostname: ch3
+    environment: { <<: *clickhouse-env, CH_SHARD: "2", CH_REPLICA: ch3 }
+    volumes:
+      - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ch3-data:/var/lib/clickhouse
+  ch4:
+    <<: *clickhouse
+    hostname: ch4
+    environment: { <<: *clickhouse-env, CH_SHARD: "2", CH_REPLICA: ch4 }
+    volumes:
+      - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ch4-data:/var/lib/clickhouse
+
+  # --- Load balancer: the single ClickHouse URL that Zabbix connects to ---
+  ch-lb:
+    image: haproxy:3.0-alpine
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "${CLICKHOUSE_LB_PORT:-8123}:8123"
+    depends_on: [ch1, ch2, ch3, ch4]
+
+  # --- One-shot: creates the zabbix database, user and history tables ---
+  clickhouse-init:
+    build:
+      context: ./init
+      args:
+        ZABBIX_VERSION: ${ZABBIX_VERSION:-8.0-alpine-latest}
+    environment:
+      CLICKHOUSE_ADMIN_PASSWORD: ${CLICKHOUSE_ADMIN_PASSWORD}
+      ZABBIX_CH_PASSWORD: ${ZABBIX_CH_PASSWORD:?copy .env.example to .env first}
+      HISTORY_TTL_SECONDS: ${HISTORY_TTL_SECONDS:-94608000}
+      HISTORY_PARTITION: ${HISTORY_PARTITION:-toYYYYMM}
+    depends_on:
+      ch1: { condition: service_healthy }
+      ch2: { condition: service_healthy }
+      ch3: { condition: service_healthy }
+      ch4: { condition: service_healthy }
+    restart: "no"
+
+  # --- Zabbix: configuration and events stay in PostgreSQL, history goes to ClickHouse ---
+  postgres:
+    image: postgres:17-alpine
+    environment: *postgres-env
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix"]
+      interval: 3s
+      retries: 20
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:${ZABBIX_VERSION:-8.0-alpine-latest}
+    environment:
+      <<: *postgres-env
+      DB_SERVER_HOST: postgres
+      # Becomes the HistoryProvider line of zabbix_server.conf (the image expects an indexed variable)
+      ZBX_HISTORYPROVIDER_0: 'clickhouse;value_types="uint,dbl,str,log,text,json",url=http://ch-lb:8123,db=zabbix,username=zabbix,password=${ZABBIX_CH_PASSWORD}'
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse-init: { condition: service_completed_successfully }
+      ch-lb: { condition: service_started }
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:${ZABBIX_VERSION:-8.0-alpine-latest}
+    environment:
+      <<: *postgres-env
+      DB_SERVER_HOST: postgres
+      ZBX_SERVER_HOST: zabbix-server
+      PHP_TZ: Asia/Tokyo
+      ZBX_HISTORYPROVIDERS: '[{"types":["uint","dbl","str","log","text","json"],"provider":"clickhouse","url":"http://ch-lb:8123","db":"zabbix","username":"zabbix","password":"${ZABBIX_CH_PASSWORD}"}]'
+    ports:
+      - "${ZABBIX_WEB_PORT:-8080}:8080"
+    depends_on: [zabbix-server]
+
+volumes:
+  keeper1-data:
+  keeper2-data:
+  keeper3-data:
+  ch1-data:
+  ch2-data:
+  ch3-data:
+  ch4-data:
+  postgres-data:

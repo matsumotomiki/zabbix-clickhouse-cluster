@@ -1,0 +1,32 @@
+<clickhouse>
+    <!-- Cluster "zabbix_cluster": 2 shards x 2 replicas -->
+    <remote_servers>
+        <zabbix_cluster>
+            <!-- Node-to-node queries run as the user who sent the query -->
+            <secret from_env="CLICKHOUSE_CLUSTER_SECRET"/>
+            <shard>
+                <!-- Required by Zabbix: without it, inserted data is duplicated -->
+                <internal_replication>true</internal_replication>
+                <replica><host>ch1</host><port>9000</port></replica>
+                <replica><host>ch2</host><port>9000</port></replica>
+            </shard>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>ch3</host><port>9000</port></replica>
+                <replica><host>ch4</host><port>9000</port></replica>
+            </shard>
+        </zabbix_cluster>
+    </remote_servers>
+
+    <zookeeper>
+        <node><host>keeper1</host><port>9181</port></node>
+        <node><host>keeper2</host><port>9181</port></node>
+        <node><host>keeper3</host><port>9181</port></node>
+    </zookeeper>
+
+    <!-- Per-node values, set through environment variables in docker-compose.yml -->
+    <macros>
+        <shard from_env="CH_SHARD"/>
+        <replica from_env="CH_REPLICA"/>
+    </macros>
+</clickhouse>
