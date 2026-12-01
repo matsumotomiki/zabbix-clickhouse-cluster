@@ -17,9 +17,17 @@ until admin "SELECT count() FROM clusterAllReplicas('$CLUSTER', system.one)" > /
 done
 
 echo "Creating database and user..."
-admin "CREATE DATABASE IF NOT EXISTS zabbix ON CLUSTER $CLUSTER" > /dev/null
-admin "CREATE USER IF NOT EXISTS zabbix ON CLUSTER $CLUSTER IDENTIFIED WITH sha256_password BY '${ZABBIX_CH_PASSWORD}'" > /dev/null
-admin "GRANT ON CLUSTER $CLUSTER
+# Replicated database: table definitions are stored in Keeper, so a node added later
+# gets all tables (with the same UUIDs) by creating the database with the same path.
+admin "CREATE DATABASE IF NOT EXISTS zabbix ON CLUSTER $CLUSTER
+	ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}')" > /dev/null
+
+# Users and grants live in Keeper (see clickhouse/access.xml), so no ON CLUSTER here.
+# ignore_on_cluster_for_replicated_database lets the Zabbix schema scripts, which use
+# ON CLUSTER, run against a Replicated database.
+admin "CREATE USER IF NOT EXISTS zabbix IDENTIFIED WITH sha256_password BY '${ZABBIX_CH_PASSWORD}'
+	SETTINGS ignore_on_cluster_for_replicated_database = 1" > /dev/null
+admin "GRANT
 	CREATE, ALTER, DROP, INSERT, SELECT, UPDATE, OPTIMIZE ON zabbix.*,
 	TABLE ENGINE ON Distributed,
 	CLUSTER ON *.*

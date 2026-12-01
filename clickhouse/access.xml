@@ -1,0 +1,14 @@
+<clickhouse>
+    <!--
+      Users, roles and grants created with SQL are stored in ClickHouse Keeper
+      instead of on each node, so every node (including nodes added later) sees them.
+    -->
+    <user_directories replace="replace">
+        <users_xml>
+            <path>users.xml</path>
+        </users_xml>
+        <replicated>
+            <zookeeper_path>/clickhouse/access/</zookeeper_path>
+        </replicated>
+    </user_directories>
+</clickhouse>

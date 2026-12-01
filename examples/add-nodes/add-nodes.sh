@@ -1,6 +1,9 @@
 #!/bin/bash
 # Adds ch5 (replica of shard 1) and ch6 + ch7 (new shard 3) to the running cluster.
 # Run from the repository root:  ./examples/add-nodes/add-nodes.sh
+#
+# Users and table definitions are shared through Keeper, so the only SQL needed
+# on a new node is one CREATE DATABASE statement.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -17,17 +20,15 @@ client() { # client <node> [clickhouse-client args...]
 echo "== 1/4 Start the new nodes (they already know the expanded cluster layout)"
 "${DC[@]}" up -d --wait "${NEW_NODES[@]}"
 
-echo "== 2/4 Create database, user and tables on the new nodes"
-# history_all.sh cannot be used here: it fails when tables exist and would not reuse the UUIDs.
-ddl=$(client ch1 < examples/add-nodes/export-ddl-with-uuid.sql)
+echo "== 2/4 Create the database on the new nodes (same Keeper path as the existing nodes)"
 for node in "${NEW_NODES[@]}"; do
-	client "$node" -q "CREATE DATABASE IF NOT EXISTS zabbix"
-	client "$node" -q "CREATE USER IF NOT EXISTS zabbix IDENTIFIED WITH sha256_password BY '${ZABBIX_CH_PASSWORD}'"
-	client "$node" -q "GRANT CREATE, ALTER, DROP, INSERT, SELECT, UPDATE, OPTIMIZE ON zabbix.*, TABLE ENGINE ON Distributed, CLUSTER ON *.* TO zabbix"
-	if [ "$(client "$node" -q "SELECT count() FROM system.tables WHERE database = 'zabbix'")" = "0" ]; then
-		client "$node" --multiquery <<< "$ddl"
-	fi
-	echo "   $node: $(client "$node" -q "SELECT count() FROM system.tables WHERE database = 'zabbix'") tables"
+	client "$node" -q "CREATE DATABASE IF NOT EXISTS zabbix
+		ENGINE = Replicated('/clickhouse/databases/zabbix', '{shard}', '{replica}')"
+	until [ "$(client "$node" -q "SELECT count() FROM system.tables WHERE database = 'zabbix'")" = "12" ]; do
+		sleep 1
+	done
+	users=$(client "$node" -q "SELECT count() FROM system.users WHERE name = 'zabbix'")
+	echo "   $node: 12 tables, zabbix user visible: $users"
 done
 
 echo "== 3/4 Tell the existing nodes about the new layout (ClickHouse reloads it without a restart)"

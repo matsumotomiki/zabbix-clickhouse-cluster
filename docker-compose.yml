@@ -4,7 +4,11 @@ x-clickhouse: &clickhouse
   image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.8}
   ulimits:
     nofile: { soft: 262144, hard: 262144 }
-  depends_on: [keeper1, keeper2, keeper3]
+  # Shared users are loaded from Keeper at startup, so wait for a working ensemble
+  depends_on:
+    keeper1: { condition: service_healthy }
+    keeper2: { condition: service_healthy }
+    keeper3: { condition: service_healthy }
   healthcheck:
     test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
     interval: 3s
@@ -18,6 +22,12 @@ x-clickhouse-env: &clickhouse-env
 
 x-keeper: &keeper
   image: clickhouse/clickhouse-keeper:${CLICKHOUSE_VERSION:-26.8}
+  healthcheck:
+    # Succeeds only when the ensemble has a quorum
+    test: ["CMD", "clickhouse-keeper-client", "--host", "localhost", "--port", "9181", "-q", "ls /"]
+    interval: 3s
+    timeout: 5s
+    retries: 40
 
 x-postgres-env: &postgres-env
   POSTGRES_USER: zabbix
@@ -55,6 +65,7 @@ services:
     environment: { <<: *clickhouse-env, CH_SHARD: "1", CH_REPLICA: ch1 }
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
       - ch1-data:/var/lib/clickhouse
   ch2:
     <<: *clickhouse
@@ -62,6 +73,7 @@ services:
     environment: { <<: *clickhouse-env, CH_SHARD: "1", CH_REPLICA: ch2 }
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
       - ch2-data:/var/lib/clickhouse
   ch3:
     <<: *clickhouse
@@ -69,6 +81,7 @@ services:
     environment: { <<: *clickhouse-env, CH_SHARD: "2", CH_REPLICA: ch3 }
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
       - ch3-data:/var/lib/clickhouse
   ch4:
     <<: *clickhouse
@@ -76,6 +89,7 @@ services:
     environment: { <<: *clickhouse-env, CH_SHARD: "2", CH_REPLICA: ch4 }
     volumes:
       - ./clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./clickhouse/access.xml:/etc/clickhouse-server/config.d/access.xml:ro
       - ch4-data:/var/lib/clickhouse
 
   # --- Load balancer: the single ClickHouse URL that Zabbix connects to ---
@@ -87,7 +101,7 @@ services:
       - "${CLICKHOUSE_LB_PORT:-8123}:8123"
     depends_on: [ch1, ch2, ch3, ch4]
 
-  # --- One-shot: creates the zabbix database, user and history tables ---
+  # --- One-shot: creates the shared zabbix database and user, then the history tables ---
   clickhouse-init:
     build:
       context: ./init
