@@ -8,13 +8,9 @@ Zabbix 8.0 のヒストリを ClickHouse クラスタ(2シャード × 2レプ�
 
 ## 構成
 
-```
-Zabbix server / Web ──HTTP──> HAProxy ──┬─> ch1 ┐ シャード1
-        │                               ├─> ch2 ┘
-        │                               ├─> ch3 ┐ シャード2
-        └─> PostgreSQL                  └─> ch4 ┘
-            (設定・イベント)                 ClickHouse Keeper × 3
-```
+<img src="docs/architecture.png" alt="Zabbix からロードバランサ経由で、2シャード × 2レプリカの ClickHouse クラスタに接続する構成図" width="480">
+
+Zabbix の設定とイベントは、別に立てた PostgreSQL に保存します。
 
 | サービス | 役割 |
 |---|---|
